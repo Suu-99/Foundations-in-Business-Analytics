@@ -1,0 +1,176 @@
+---
+title: "Bank project_V2"
+author: "Sab"
+date: "2025-11-24"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+
+library(tidyverse)
+library(gmodels)   
+
+# 1) Grab the dataset
+
+bank_df <- read_delim(
+    "~/Documents/python 2025/bank-full.csv",
+    delim = ";" , 
+    quote = '"',          # switched to single vs double quotes just for readability
+    escape_double = FALSE, 
+    trim_ws = TRUE
+)
+
+# Just double-checking it loaded correctly. 
+# 2) Some preprocessing cleanup
+# Turning 'y' into something more interpretable. 
+bank_df <- bank_df %>% 
+  mutate(
+    subscribed = factor(
+      y,
+      levels = c("no", "yes"),
+      labels = c("No", "Yes")
+    )
+  )
+
+# check the first few rows
+print(head(bank_df))    
+
+# Quick structure look
+str(bank_df)
+
+```
+
+```{r data analysis}
+
+# Quick descriptive look
+
+contact_stats <- bank_df %>% 
+    group_by(contact) %>% 
+    summarise(
+        Total_Clients = n(),
+        Subscribed = sum(subscribed == "Yes"),  # might need to rewrite later 
+        Subscription_Rate = (Subscribed / Total_Clients) * 100
+    ) %>% 
+    arrange(desc(Subscription_Rate))
+
+# Just printing info
+print("Subscription Rate by Contact Method (rough look):")
+print(contact_stats)
+
+
+# Relationship between Channel & Outcome
+# H0: no relationship between channel & subscription.
+# H1: contact channel are associated with subscription outcome
+
+#contingency table
+CrossTable(
+    bank_df$contact,
+    bank_df$subscribed,
+    prop.chisq = FALSE,
+    prop.c = TRUE,
+    prop.r = FALSE,
+    prop.t = FALSE,
+    chisq = TRUE
+)
+
+# Also running the base version: cross-checks
+chisq.test(bank_df$contact, bank_df$subscribed)
+
+
+# C. Visual: bar chart of Subscription Rates per Contact Channel
+
+# TODO: maybe rotate the x-axis labels if they start overlapping; depends on the dataset.
+ggplot(contact_stats, aes(x = contact, y = Subscription_Rate, fill = contact)) +
+    geom_bar(stat = "identity") +
+    # Label placement might get messy if values get too close — can adjust later
+    geom_text(aes(label = sprintf("%.2f%%", Subscription_Rate)),
+              vjust = -0.5, size = 3.4) + 
+    labs(
+        title = "Subscription Rate (%) by Contact Channel",
+        x = "Contact Channel",
+        y = "Subscription Rate (%)"
+    ) +
+    theme_minimal() +
+    theme(
+        legend.position = "none", 
+        plot.title = element_text(size = 14)  
+    )
+
+```
+
+```{r analysis_duration}
+
+# making sure using the correct dataframe
+# View(head(bank_data))
+
+# descriptive stats for duration
+# Comparing mean vs median
+
+dur_stats <- bank_df %>% 
+    group_by(subscribed) %>% 
+    summarise(
+        Mean_Duration_sec = mean(duration), 
+        Median_Duration_sec = median(duration)
+    )
+
+cat("Mean + Median Call Duration by Subscription Outcome:\n")
+print(dur_stats)
+
+
+# B. Boxplot — visual sanity check
+ggplot(bank_df, aes(x = subscribed, y = duration, fill = subscribed)) +
+    geom_boxplot(outlier.alpha = 0.25) +  
+    # I know duration has huge outliers, so trimming the visible range
+    coord_cartesian(ylim = c(0, 1000)) +
+    labs(
+        title = "Call Duration vs Subscription Status",
+        x = "Subscribed?",
+        y = "Call Duration (sec)"
+    ) +
+    theme_minimal() +
+    scale_fill_manual(values = c("No" = "#F2D393", "Yes" = "#8288B3"))
+    
+
+
+# Duration quartiles
+
+dur_quarts <- bank_df %>% 
+    mutate(
+        duration_quart = ntile(duration, 4)   # calling it duration_quart this time for variety
+    ) %>% 
+    group_by(duration_quart) %>% 
+    summarise(
+        Subscription_Rate = mean(subscribed == "Yes") * 100,
+        Avg_Duration = mean(duration)
+    ) %>% 
+    arrange(duration_quart)
+
+cat("\nSubscription Rate (%) by Duration Quartile:\n")
+print(dur_quarts)
+
+# Bar chart of subscription rates by duration quartile
+dur_quarts$quartile_label <- factor(
+    paste0("Q", dur_quarts$duration_quart, 
+           " (", round(dur_quarts$Avg_Duration), "s avg)"),
+    # forcing the correct order — otherwise R does that thing where Q3 ends up first.
+    levels = paste0(
+        "Q", 1:4, " (", round(dur_quarts$Avg_Duration), "s avg)"
+    )
+)
+
+# Plotting the quartile subscription rates
+ggplot(dur_quarts, aes(x = quartile_label, y = Subscription_Rate)) +
+    geom_bar(stat = "identity", fill = "#94BBB9") +
+    # adding text labels on the bars — might need to adjust
+    geom_text(aes(label = sprintf("%.2f%%", Subscription_Rate)),
+              vjust = -0.55, size = 3.4) +
+    labs(
+        title = "Subscription Rate (%) by Duration Quartile",
+        x = "Call Duration Quartile (approx avg)",
+        y = "Subscription Rate (%)"
+    ) +
+    theme_minimal() +
+    # rotated labels
+    theme(axis.text.x = element_text(angle = 42, hjust = 1))
+
+```
